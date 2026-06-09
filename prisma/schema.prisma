@@ -1,0 +1,485 @@
+// Pickleball Scheduler — data model. See DESIGN.md §11.
+// Single-club v1; a `clubId` scope can be layered on later for multi-tenant (§12).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum Role {
+  MEMBER
+  HOST
+  ADMIN
+}
+
+enum UserStatus {
+  PROVISIONAL // pre-seeded by an admin; cannot sign in until invited
+  INVITED
+  ACTIVE
+  DISABLED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum FormatType {
+  INDIVIDUAL_ROUND_ROBIN // rotating partners ("mixer") — doubles
+  FIXED_PARTNER_ROUND_ROBIN // fixed teams — doubles
+  SINGLES_ROUND_ROBIN // 1v1, everyone plays everyone
+}
+
+enum Sport {
+  PICKLEBALL
+  TENNIS
+}
+
+enum ScoringType {
+  RALLY
+  SIDE_OUT
+}
+
+enum TournamentStatus {
+  DRAFT
+  OPEN
+  FULL
+  LOCKED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum RegistrationStatus {
+  CONFIRMED
+  ALTERNATE
+  WAITLIST
+  WITHDRAWN
+  REMOVED
+  NO_SHOW
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum MatchStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum EmailType {
+  INVITATION
+  SIGNUP_CONFIRMATION
+  MOVED_TO_ALTERNATE
+  MOVED_TO_WAITLIST
+  ALTERNATE_OFFER
+  PROMOTED_TO_CONFIRMED
+  WITHDRAWN
+  REMOVED_BY_HOST
+  REMINDER
+  ROSTER_LOCKED
+  TOURNAMENT_CANCELLED
+  RESULTS_PUBLISHED
+  EMAIL_CHANGE
+  TEST
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Users, auth (Auth.js), invitations
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id                String     @id @default(cuid())
+  name              String? // full / real name (admin-facing)
+  displayName       String?    @unique // public name shown to other members
+  email             String     @unique
+  emailVerified     DateTime?
+  image             String?
+  skillLevel        Float? // self-rating 2.0–5.0 (0.5 steps)
+  duprRating        Float? // optional DUPR
+  roles             Role[]     @default([MEMBER])
+  status            UserStatus @default(INVITED)
+  notificationPrefs Json       @default("{}")
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  accounts            Account[]
+  sessions            Session[]
+  registrations       Registration[]
+  hostedTournaments   TournamentHost[]
+  scorekeeperFor      TournamentScorekeeper[]
+  createdTemplates    TournamentTemplate[]    @relation("TemplateCreatedBy")
+  createdTournaments  Tournament[]            @relation("TournamentCreatedBy")
+  createdGroups       Group[]                 @relation("GroupCreatedBy")
+  managedGroups       GroupManager[]
+  sentInvitations     Invitation[]            @relation("InvitedBy")
+  emailLogs           EmailLog[]
+  auditEntries        AuditLog[]              @relation("AuditActor")
+  emailChangeRequests EmailChangeRequest[]
+}
+
+// Pending email-address change, confirmed via a link sent to the NEW address.
+model EmailChangeRequest {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  newEmail  String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Invitation {
+  id          String           @id @default(cuid())
+  email       String
+  name        String?
+  roles       Role[]           @default([MEMBER])
+  token       String           @unique
+  status      InvitationStatus @default(PENDING)
+  invitedById String?
+  invitedBy   User?            @relation("InvitedBy", fields: [invitedById], references: [id])
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([email])
+}
+
+// Auth.js standard tables
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Templates
+// ─────────────────────────────────────────────────────────────────────────────
+
+model TournamentTemplate {
+  id              String          @id @default(cuid())
+  name            String
+  archived        Boolean         @default(false) // hidden from pickers (incl. the system import template)
+  formatType      FormatType
+  partnerCycles   Int             @default(1) // times each player partners every other (DESIGN.md §6.1)
+  minPlayers      Int
+  maxPlayers      Int
+  courtCount      Int             @default(1)
+  capacity        Int
+  alternateSlots  Int             @default(1)
+  waitlistEnabled Boolean         @default(true)
+
+  // alternate escalation timings
+  alt2DelayMinutes   Int @default(60)
+  offerExpiryMinutes Int @default(60)
+
+  // scoring
+  gameTo       Int         @default(11)
+  winBy        Int         @default(2)
+  scoringType  ScoringType @default(RALLY)
+  pointsPerWin Int         @default(2)
+  pointsPerLoss Int        @default(0)
+  tieBreakers  String[]    @default(["HEAD_TO_HEAD", "POINT_DIFF", "POINTS_FOR"])
+
+  // reminders + signup rules (offsets relative to tournament start, stored as JSON/strings)
+  reminderCadence      Json   @default("[]") // e.g. [{ "offset": "24h" }, { "offset": "6h" }]
+  signupOpensOffset    String @default("14d")
+  signupClosesOffset   String @default("12h")
+  selfWithdrawDeadline String @default("6h")
+
+  createdById String?
+  createdBy   User?    @relation("TemplateCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tournaments Tournament[]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tournaments
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Tournament {
+  id             String           @id @default(cuid())
+  templateId     String
+  template       TournamentTemplate @relation(fields: [templateId], references: [id])
+  groupId        String // every tournament belongs to a group/season (mandatory)
+  group          Group            @relation(fields: [groupId], references: [id])
+  title          String
+  startsAt       DateTime
+  venue          String? // per-tournament venue (DESIGN.md §14 resolved)
+  address        String?
+  courtCount     Int              @default(1)
+  status         TournamentStatus @default(DRAFT)
+  signupOpensAt  DateTime?
+  signupClosesAt DateTime?
+  capacity       Int
+  alternateSlots Int              @default(1)
+  lockedAt       DateTime?
+  completedAt    DateTime?
+  cancelReason   String? // why it was cancelled (shown to players + in the email)
+  needsRelock    Boolean          @default(false) // unlocked due to a vacancy; relock+regenerate once refilled
+  imported       Boolean          @default(false) // admin-entered historical result (no matches; standings only)
+
+  seriesId    String? // groups instances created together as a recurring series
+
+  createdById String?
+  createdBy   User?    @relation("TournamentCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  hosts            TournamentHost[]
+  scorekeepers     TournamentScorekeeper[]
+  registrations    Registration[]
+  alternateOffers  AlternateOffer[]
+  rounds           Round[]
+  standings        StandingSnapshot[]
+  emailLogs        EmailLog[]
+
+  @@index([status, startsAt])
+  @@index([seriesId])
+  @@index([groupId])
+}
+
+// A group/season ("Summer 2026") that aggregates tournaments + their standings.
+// Owner-scoped like tournaments: the creator + any co-owners (GroupManager) and
+// admins can manage it. Archived groups are hidden from stats by default.
+model Group {
+  id          String    @id @default(cuid())
+  name        String
+  archived    Boolean   @default(false)
+  archivedAt  DateTime?
+  createdById String?
+  createdBy   User?     @relation("GroupCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  managers    GroupManager[]
+  tournaments Tournament[]
+
+  @@index([archived])
+}
+
+// Owner + co-owners of a group (mirrors TournamentHost).
+model GroupManager {
+  groupId String
+  userId  String
+  group   Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+}
+
+model TournamentHost {
+  tournamentId String
+  userId       String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tournamentId, userId])
+}
+
+// Host can deputize specific players to enter scores (DESIGN.md §14 resolved)
+model TournamentScorekeeper {
+  tournamentId String
+  userId       String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tournamentId, userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Registration / alternates
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Registration {
+  id             String             @id @default(cuid())
+  tournamentId   String
+  userId         String
+  status         RegistrationStatus @default(CONFIRMED)
+  seed           Int? // host-controlled order that drives the rotation (lower = earlier)
+  alternateIndex Int? // 1 = alt #1, 2 = alt #2, …
+  waitlistOrder  Int?
+  signedUpAt     DateTime           @default(now())
+  confirmedAt    DateTime?
+  leftAt         DateTime?
+  createdByHost  Boolean            @default(false)
+
+  tournament Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  offers     AlternateOffer[]
+
+  @@unique([tournamentId, userId])
+  @@index([tournamentId, status])
+}
+
+model AlternateOffer {
+  id             String      @id @default(cuid())
+  tournamentId   String
+  registrationId String
+  offeredAt      DateTime    @default(now())
+  expiresAt      DateTime
+  status         OfferStatus @default(PENDING)
+
+  tournament   Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Schedule (rounds & matches) — generated by the Format Engine
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Round {
+  id           String     @id @default(cuid())
+  tournamentId String
+  roundNumber  Int
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matches      Match[]
+
+  @@unique([tournamentId, roundNumber])
+}
+
+model Match {
+  id             String      @id @default(cuid())
+  roundId        String
+  court          Int
+  teamAPlayerIds String[]
+  teamBPlayerIds String[]
+  sittingOutIds  String[]
+  scoreA         Int?
+  scoreB         Int?
+  status         MatchStatus @default(SCHEDULED)
+
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Standings, email, audit, jobs
+// ─────────────────────────────────────────────────────────────────────────────
+
+model StandingSnapshot {
+  id           String     @id @default(cuid())
+  tournamentId String
+  userId       String?
+  teamRef      String? // for fixed-team formats
+  points       Int
+  wins         Int
+  losses       Int
+  pointsFor    Int
+  pointsAgainst Int
+  rank         Int
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, rank])
+}
+
+model EmailLog {
+  id           String      @id @default(cuid())
+  userId       String?
+  tournamentId String?
+  type         EmailType
+  providerId   String?
+  status       String      @default("sent")
+  sentAt       DateTime    @default(now())
+
+  user       User?       @relation(fields: [userId], references: [id])
+  tournament Tournament? @relation(fields: [tournamentId], references: [id])
+
+  @@index([userId, type])
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  actorId  String?
+  entity   String
+  entityId String
+  action   String
+  before   Json?
+  after    Json?
+  at       DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+}
+
+// Single-row club configuration (id is always "club"). Becomes a per-club record
+// when the app goes multi-tenant (DESIGN.md §12) — also the future home of the
+// club's branding (name, logo, palette).
+model ClubSettings {
+  id              String    @id @default("club")
+  timezone        String    @default("America/Toronto")
+  sport           Sport     @default(PICKLEBALL) // drives wording + rating scale
+  useSportEmoji   Boolean   @default(true) // show the sport emoji (🎾 / 🥒) in emails
+  clubName        String? // displayed name; falls back to the built-in default
+  logoData        Bytes? // uploaded logo bytes (served via /api/club/logo)
+  logoContentType String?
+  logoUpdatedAt   DateTime?
+  logoSize        Int       @default(56) // nav logo height in px
+  clubNameFont    String    @default("default") // font for the club-name wordmark
+  primaryColor    String? // hex; overrides the theme's primary (royal)
+  secondaryColor  String? // hex; overrides the secondary (navy)
+  accentColor     String? // hex; overrides the accent (gold)
+  updatedAt       DateTime  @updatedAt
+}
+
+// Fallback / observability for scheduled work (Inngest is primary — DESIGN.md §8.3)
+model ScheduledJob {
+  id      String   @id @default(cuid())
+  type    String
+  runAt   DateTime
+  payload Json
+  status  String   @default("pending")
+
+  @@index([status, runAt])
+}

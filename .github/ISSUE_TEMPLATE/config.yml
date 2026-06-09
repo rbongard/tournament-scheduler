@@ -1,0 +1,7 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Security vulnerability
+    url: https://github.com/rbongard/tournament-scheduler/security/advisories/new
+    about: >-
+      Please report security issues privately here, not as a public issue
+      (the app handles auth + member data). See CONTRIBUTING.md.

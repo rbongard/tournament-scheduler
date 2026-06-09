@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/*
+ * Default brand theme (neutral blue/navy). Keep these hex values in sync with
+ * src/lib/brand.ts; admins override them per-club in Settings → Colors, injected
+ * as CSS variables at the layout level.
+ */
+@theme {
+  --color-royal: #284784;
+  --color-royal-dark: #1f3a6e;
+  --color-navy: #1e1854;
+  --color-navy-dark: #15103c;
+  --color-ink: #0b0b14;
+  --color-gold: #c2a14e;
+  --color-gold-dark: #a8893b;
+  --color-mist: #b9bacd;
+}
+
+:root {
+  --background: #f7f8fc;
+  --foreground: var(--color-ink);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, sans-serif;
+}

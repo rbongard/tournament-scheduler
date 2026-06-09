@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Pickleball">
+  <circle cx="64" cy="64" r="58" fill="#D7E84A" stroke="#9AA82F" stroke-width="4"/>
+  <g fill="#8C9A2A">
+    <circle cx="64" cy="28" r="6.5"/>
+    <circle cx="41" cy="44" r="6.5"/>
+    <circle cx="87" cy="44" r="6.5"/>
+    <circle cx="64" cy="58" r="6.5"/>
+    <circle cx="48" cy="74" r="6.5"/>
+    <circle cx="80" cy="74" r="6.5"/>
+    <circle cx="64" cy="92" r="6.5"/>
+  </g>
+</svg>

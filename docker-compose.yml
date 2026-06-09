@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: tournament-scheduler-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tournament_scheduler
+      POSTGRES_PASSWORD: tournament_scheduler
+      POSTGRES_DB: tournament_scheduler
+    ports:
+      # Host 5434 to avoid clashing with other local Postgres instances.
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tournament_scheduler"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

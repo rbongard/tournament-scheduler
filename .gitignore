@@ -1,0 +1,48 @@
+# dependencies
+/node_modules
+.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+next-env.d.ts
+
+# production
+/build
+
+# testing
+/coverage
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (keep only the .env.example template tracked)
+.env*
+!.env.example
+
+# prisma
+/prisma/*.db
+/prisma/migrations/dev.db*
+
+# deploy: DB backups + TLS certs/keys (never commit these)
+/backups/
+/deploy/nginx/certs/
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+
+# editors
+.idea
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Tennis ball">
+  <circle cx="64" cy="64" r="58" fill="#CDEB3C" stroke="#9AA82F" stroke-width="4"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round">
+    <path d="M26 26 A 60 60 0 0 1 26 102" />
+    <path d="M102 26 A 60 60 0 0 0 102 102" />
+  </g>
+</svg>
